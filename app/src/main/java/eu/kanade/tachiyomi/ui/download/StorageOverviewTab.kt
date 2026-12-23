@@ -84,6 +84,7 @@ data class StorageUiState(
     val cacheBytes: Long = 0L,
     val downloadsTotalBytes: Long = 0L,
     val seriesItems: List<SeriesStorageItem> = emptyList(),
+    val isLoading: Boolean = true,
 ) {
     val usedBytes: Long get() = (totalBytes - freeBytes).coerceAtLeast(0L)
     val usedFraction: Float get() = if (totalBytes > 0L) usedBytes.toFloat() / totalBytes else 0f
@@ -161,6 +162,7 @@ class StorageOverviewViewModel(
                     cacheBytes = cache,
                     downloadsTotalBytes = dlTotal,
                     seriesItems = seriesList.sortedByDescending { it.sizeBytes },
+                    isLoading = false,
                 )
             }
             _state.update { info }
@@ -251,6 +253,17 @@ fun StorageOverviewTab() {
                 }
             }
 
+            if (state.isLoading && state.seriesItems.isEmpty()) {
+                items(4) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(72.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                    )
+                }
+            }
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

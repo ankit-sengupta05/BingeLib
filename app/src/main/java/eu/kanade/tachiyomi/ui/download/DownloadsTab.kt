@@ -124,6 +124,9 @@ class DownloadsTabViewModel(
     private val _series = MutableStateFlow<List<DownloadedSeriesUi>>(emptyList())
     val series: StateFlow<List<DownloadedSeriesUi>> = _series.asStateFlow()
 
+    private val _isLoading = MutableStateFlow(true)
+    val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+
     init {
         refresh()
     }
@@ -221,6 +224,10 @@ class DownloadsTabViewModel(
 
     fun refresh() {
         viewModelScope.launch {
+            if (_series.value.isEmpty()) {
+                _isLoading.value = true
+            }
+            val pendingThumbDirs = mutableListOf<Triple<String, Int, com.hippo.unifile.UniFile>>()
             val list = withContext<List<DownloadedSeriesUi>>(Dispatchers.IO) {
                 val library = try {
                     getLibraryAnime.await().map { it.anime }
@@ -308,15 +315,16 @@ class DownloadsTabViewModel(
                                 .firstNotNullOfOrNull { animeDir.findFile(it)?.uri?.toString() }
                                 ?: dbMatch?.thumbnailUrl
                             val eps = epDirs.mapIndexed { idx, epDir ->
-                                val thumbUri = epDir.findFile("thumb.jpg")?.uri?.toString()
-                                    ?: extractFrameThumbnail(epDir)
-                                    ?: coverUri
+                                val existingThumb = epDir.findFile("thumb.jpg")?.uri?.toString()
+                                if (existingThumb == null) {
+                                    pendingThumbDirs.add(Triple(title, idx, epDir))
+                                }
                                 DownloadedEpisodeUi(
                                     id = syntheticId * 1000L - idx,
                                     name = epDir.name ?: "Episode ${idx + 1}",
                                     episodeNumber = (idx + 1).toFloat(),
                                     description = sourceDir.name.orEmpty(),
-                                    thumbnailUrl = thumbUri,
+                                    thumbnailUrl = existingThumb ?: coverUri,
                                 )
                             }
                             result.add(
@@ -341,6 +349,33 @@ class DownloadsTabViewModel(
                 result
             }
             _series.update { list }
+            _isLoading.value = false
+            if (pendingThumbDirs.isNotEmpty()) {
+                viewModelScope.launch(Dispatchers.IO) {
+                    val updated = mutableMapOf<Pair<String, Int>, String>()
+                    for ((seriesTitle, epIdx, epDir) in pendingThumbDirs) {
+                        val thumb = extractFrameThumbnail(epDir)
+                        if (thumb != null) {
+                            updated[seriesTitle to epIdx] = thumb
+                        }
+                    }
+                    if (updated.isNotEmpty()) {
+                        _series.update { current ->
+                            current.map { s ->
+                                val newSeasons = s.seasons.map { season ->
+                                    season.copy(
+                                        episodes = season.episodes.mapIndexed { idx, ep ->
+                                            val extracted = updated[s.title to idx]
+                                            if (extracted != null) ep.copy(thumbnailUrl = extracted) else ep
+                                        },
+                                    )
+                                }
+                                s.copy(seasons = newSeasons)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -352,6 +387,7 @@ fun DownloadsTab() {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val viewModel = metroViewModel<DownloadsTabViewModel>()
     val seriesList by viewModel.series.collectAsStateWithLifecycle()
+    val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     var selectedSeries by remember { mutableStateOf<DownloadedSeriesUi?>(null) }
     var selectedSeasonIndex by remember { mutableStateOf(0) }
 
@@ -403,7 +439,35 @@ fun DownloadsTab() {
                 }
             }
 
-            if (seriesList.isEmpty()) {
+            if (isLoading && seriesList.isEmpty()) {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 112.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 88.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(12) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(0.68f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.75f)
+                                    .height(12.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
+                            )
+                        }
+                    }
+                }
+            } else if (seriesList.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
