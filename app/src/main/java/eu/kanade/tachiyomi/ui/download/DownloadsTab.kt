@@ -160,15 +160,27 @@ class DownloadsTabViewModel(
         }
     }
 
+    private fun normTitle(s: String): String = s.lowercase().replace(Regex("[^a-z0-9]"), "")
+
     suspend fun resolveValidAnimeId(series: DownloadedSeriesUi): Long? {
-        val aid = series.animeId
-        if (aid <= 0L) return null
         return withContext(Dispatchers.IO) {
-            try {
-                animeRepository.getAnimeById(aid).id
-            } catch (_: Exception) {
-                null
+            val aid = series.animeId
+            if (aid > 0L) {
+                try {
+                    return@withContext animeRepository.getAnimeById(aid).id
+                } catch (_: Exception) {
+                }
             }
+            val targetNorm = normTitle(series.title)
+            try {
+                for (src in sourceManager.getAll()) {
+                    val match = animeRepository.getAnimeBySource(src.id)
+                        .firstOrNull { normTitle(it.title) == targetNorm }
+                    if (match != null) return@withContext match.id
+                }
+            } catch (_: Exception) {
+            }
+            null
         }
     }
 
@@ -190,6 +202,20 @@ class DownloadsTabViewModel(
     }
 
     fun deleteEpisode(series: DownloadedSeriesUi, episode: DownloadedEpisodeUi) {
+        _series.update { current ->
+            current.mapNotNull { s ->
+                if (!s.title.equals(series.title, ignoreCase = true)) {
+                    s
+                } else {
+                    val newSeasons = s.seasons.mapNotNull { season ->
+                        val eps = season.episodes.filterNot { it.name.equals(episode.name, ignoreCase = true) }
+                        if (eps.isEmpty()) null else season.copy(episodes = eps)
+                    }
+                    val total = newSeasons.sumOf { it.episodes.size }
+                    if (total == 0) null else s.copy(seasons = newSeasons, downloadedCount = total)
+                }
+            }
+        }
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 val dlRoot = storageManager.getDownloadsDirectory()
@@ -295,7 +321,7 @@ class DownloadsTabViewModel(
                 try {
                     for (src in sourceManager.getAll()) {
                         animeRepository.getAnimeBySource(src.id).forEach {
-                            dbByTitle.putIfAbsent(it.title.lowercase(), it)
+                            dbByTitle.putIfAbsent(normTitle(it.title), it)
                         }
                     }
                 } catch (_: Exception) {
@@ -306,11 +332,11 @@ class DownloadsTabViewModel(
                     for (sourceDir in dlRoot.listFiles().orEmpty().filter { it.isDirectory }) {
                         for (animeDir in sourceDir.listFiles().orEmpty().filter { it.isDirectory }) {
                             val title = animeDir.name ?: continue
-                            if (title.lowercase() in existingTitles) continue
+                            if (normTitle(title) in existingTitles.map(::normTitle)) continue
                             val epDirs = animeDir.listFiles().orEmpty().filter { it.isDirectory }
                             if (epDirs.isEmpty()) continue
                             existingTitles.add(title.lowercase())
-                            val dbMatch = dbByTitle[title.lowercase()]
+                            val dbMatch = dbByTitle[normTitle(title)]
                             val coverUri = listOf("cover.jpg", "cover.png", "cover.webp")
                                 .firstNotNullOfOrNull { animeDir.findFile(it)?.uri?.toString() }
                                 ?: dbMatch?.thumbnailUrl
@@ -388,7 +414,8 @@ fun DownloadsTab() {
     val viewModel = metroViewModel<DownloadsTabViewModel>()
     val seriesList by viewModel.series.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
-    var selectedSeries by remember { mutableStateOf<DownloadedSeriesUi?>(null) }
+    var selectedSeriesTitle by remember { mutableStateOf<String?>(null) }
+    val selectedSeries = seriesList.firstOrNull { it.title == selectedSeriesTitle }
     var selectedSeasonIndex by remember { mutableStateOf(0) }
 
     androidx.compose.runtime.LaunchedEffect(Unit) {
@@ -490,7 +517,7 @@ fun DownloadsTab() {
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable {
-                                    selectedSeries = series
+                                    selectedSeriesTitle = series.title
                                     selectedSeasonIndex = 0
                                 },
                         ) {
@@ -539,7 +566,7 @@ fun DownloadsTab() {
         val activeSeries = selectedSeries
         if (activeSeries != null) {
             ModalBottomSheet(
-                onDismissRequest = { selectedSeries = null },
+                onDismissRequest = { selectedSeriesTitle = null },
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             ) {
                 Column(
@@ -571,7 +598,7 @@ fun DownloadsTab() {
                         TextButton(
                             onClick = {
                                 val targetSeries = activeSeries
-                                selectedSeries = null
+                                selectedSeriesTitle = null
                                 scope.launch {
                                     val aid = viewModel.resolveValidAnimeId(targetSeries)
                                     if (aid != null && aid > 0L) {
@@ -587,7 +614,7 @@ fun DownloadsTab() {
                         IconButton(
                             onClick = {
                                 viewModel.deleteSeries(activeSeries)
-                                selectedSeries = null
+                                selectedSeriesTitle = null
                             },
                         ) {
                             Icon(
@@ -672,8 +699,16 @@ fun DownloadsTab() {
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
                                     .clickable {
-                                        selectedSeries = null
-                                        navigator.push(AnimeRoute(activeSeries.animeId))
+                                        val targetSeries = activeSeries
+                                        selectedSeriesTitle = null
+                                        scope.launch {
+                                            val aid = viewModel.resolveValidAnimeId(targetSeries)
+                                            if (aid != null && aid > 0L) {
+                                                navigator.push(AnimeRoute(aid))
+                                            } else {
+                                                navigator.push(GlobalSearchRoute(targetSeries.title))
+                                            }
+                                        }
                                     }
                                     .padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
