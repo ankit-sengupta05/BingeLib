@@ -1,0 +1,70 @@
+CREATE VIEW historyView AS
+SELECT
+    history.id AS id,
+    anime.id AS animeId,
+    episode.id AS episodeId,
+    -- AM -->
+    anime.user_custom_title AS custom_title,
+    -- <-- AM
+    anime.remote_title AS title,
+    anime.remote_cover AS thumbnailUrl,
+    anime.source_id AS sourceId,
+    anime.user_favorite_at IS NOT NULL AS favorite,
+    anime.state_cover_last_modified AS coverLastModified,
+    episode.remote_episode_number AS episodeNumber,
+    history.seen_at AS seenAt,
+    max_seen.seen_at AS maxSeenAt,
+    max_seen.episode_id AS maxSeenAtEpisodeId
+FROM anime
+JOIN episode
+ON anime.id = episode.anime_id
+JOIN history
+ON episode.id = history.episode_id
+JOIN (
+    SELECT anime_id, episode_id, MAX(seen_at) AS seen_at
+    FROM history
+    GROUP BY anime_id
+) AS max_seen
+ON episode.anime_id = max_seen.anime_id;
+
+history:
+SELECT
+id,
+animeId,
+episodeId,
+custom_title,
+title,
+thumbnailUrl,
+sourceId,
+favorite,
+coverLastModified,
+episodeNumber,
+seenAt
+FROM historyView
+WHERE historyView.seenAt IS NOT NULL
+AND maxSeenAtEpisodeId = historyView.episodeId
+AND lower(historyView.title) LIKE ('%' || :query || '%')
+ORDER BY seenAt DESC;
+
+getLatestHistory:
+SELECT
+history.id AS id,
+anime.id AS animeId,
+episode.id AS episodeId,
+anime.user_custom_title AS customTitle,
+anime.remote_title AS title,
+anime.remote_cover AS thumbnailUrl,
+anime.source_id AS sourceId,
+anime.user_favorite_at IS NOT NULL AS favorite,
+anime.state_cover_last_modified AS coverLastModified,
+episode.remote_episode_number AS episodeNumber,
+history.seen_at AS seenAt
+FROM history
+JOIN anime
+ON anime.id = history.anime_id
+JOIN episode
+ON episode.id = history.episode_id
+WHERE history.seen_at IS NOT NULL
+ORDER BY history.seen_at DESC
+
+LIMIT 1;

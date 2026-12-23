@@ -1,0 +1,17 @@
+-- AY -->
+CREATE VIEW episodestatsView AS
+SELECT
+    episode.anime_id,
+    count(*) AS total,
+    sum(user_seen) AS seenCount,
+    max(episode.remote_date_upload) AS latestUpload,
+    max(episode.state_date_fetch) AS fetchedAt,
+    sum(episode.user_bookmark) AS bookmarkCount,
+    sum(episode.remote_fillermark) AS fillermarkCount
+FROM episode
+LEFT JOIN excluded_scanlator
+    ON episode.anime_id = excluded_scanlator.anime_id
+    AND episode.remote_scanlator = excluded_scanlator.scanlator
+WHERE excluded_scanlator.scanlator IS NULL
+GROUP BY episode.anime_id;
+-- <-- AY
