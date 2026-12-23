@@ -172,12 +172,25 @@ class DownloadsTabViewModel(
                 }
             }
             val targetNorm = normTitle(series.title)
+            val targetSource = series.seasons.firstOrNull()?.episodes?.firstOrNull()?.description.orEmpty()
             try {
+                val allMatches = mutableListOf<tachiyomi.domain.anime.model.Anime>()
                 for (src in sourceManager.getAll()) {
-                    val match = animeRepository.getAnimeBySource(src.id)
-                        .firstOrNull { normTitle(it.title) == targetNorm }
-                    if (match != null) return@withContext match.id
+                    val matches = animeRepository.getAnimeBySource(src.id)
+                        .filter { normTitle(it.title) == targetNorm }
+                    for (m in matches) {
+                        if (targetSource.isNotBlank() &&
+                            (
+                                src.toString().equals(targetSource, ignoreCase = true) ||
+                                    src.name.equals(targetSource, ignoreCase = true)
+                                )
+                        ) {
+                            return@withContext m.id
+                        }
+                        allMatches.add(m)
+                    }
                 }
+                if (allMatches.isNotEmpty()) return@withContext allMatches.first().id
             } catch (_: Exception) {
             }
             null
@@ -317,11 +330,15 @@ class DownloadsTabViewModel(
 
                 // Also scan SAF UniFile downloads directory for non-library downloaded series/movies
                 val existingTitles = result.map { it.title.lowercase() }.toMutableSet()
+                val dbBySourceAndTitle = mutableMapOf<Pair<String, String>, tachiyomi.domain.anime.model.Anime>()
                 val dbByTitle = mutableMapOf<String, tachiyomi.domain.anime.model.Anime>()
                 try {
                     for (src in sourceManager.getAll()) {
+                        val srcName = src.toString().lowercase()
                         animeRepository.getAnimeBySource(src.id).forEach {
-                            dbByTitle.putIfAbsent(normTitle(it.title), it)
+                            val nt = normTitle(it.title)
+                            dbBySourceAndTitle.putIfAbsent(srcName to nt, it)
+                            dbByTitle.putIfAbsent(nt, it)
                         }
                     }
                 } catch (_: Exception) {
@@ -336,7 +353,9 @@ class DownloadsTabViewModel(
                             val epDirs = animeDir.listFiles().orEmpty().filter { it.isDirectory }
                             if (epDirs.isEmpty()) continue
                             existingTitles.add(title.lowercase())
-                            val dbMatch = dbByTitle[normTitle(title)]
+                            val srcDirName = sourceDir.name.orEmpty().lowercase()
+                            val dbMatch = dbBySourceAndTitle[srcDirName to normTitle(title)]
+                                ?: dbByTitle[normTitle(title)]
                             val coverUri = listOf("cover.jpg", "cover.png", "cover.webp")
                                 .firstNotNullOfOrNull { animeDir.findFile(it)?.uri?.toString() }
                                 ?: dbMatch?.thumbnailUrl
