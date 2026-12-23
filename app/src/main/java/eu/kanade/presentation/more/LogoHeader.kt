@@ -22,8 +22,8 @@ fun LogoHeader() {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Image(
-            painter = painterResource(R.mipmap.ic_launcher),
-            contentDescription = "BingLib",
+            painter = painterResource(R.drawable.ic_launcher_foreground),
+            contentDescription = "BingeLib",
             modifier = Modifier
                 .padding(vertical = 12.dp)
                 .size(84.dp)
