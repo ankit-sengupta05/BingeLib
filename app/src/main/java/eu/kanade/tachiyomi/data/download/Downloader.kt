@@ -1126,11 +1126,13 @@ class Downloader(
      */
     suspend fun resumeDownload(download: Download) {
         if (download.status == Download.State.PAUSED || download.status == Download.State.ERROR) {
-            download.status = Download.State.QUEUE
-            if (isRunning) {
-                pause()
+            if (download.status == Download.State.ERROR) {
+                download.progress = 0
             }
-            start()
+            download.status = Download.State.QUEUE
+            if (!isRunning) {
+                start()
+            }
         }
     }
 
