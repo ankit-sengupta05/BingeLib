@@ -10,6 +10,19 @@ A modern Android anime, series, and movie streaming & offline-first library app 
 - **Dedicated Downloads & Storage Overview**: Offline-ready series/seasons with individual season wallpapers, automatic random-frame episode thumbnails (`thumb.jpg`), per-episode & bulk-series delete, and SAF `UniFile` storage breakdown with Donut Pie Chart.
 - **Portable Metadata (`series.json`)**: Relative-path metadata stored alongside downloaded media for seamless cross-device portability.
 
+## Setup Guide
+1. **Install BingeLib**: Download `BingeLib-v1.0.0-universal.apk` from [Releases](https://github.com/ankit-sengupta05/BingeLib/releases/tag/v1.0.0).
+2. **Built-in Sources**: **MultiMovies** and **Local** work out of the box with no extra setup.
+3. **Publish Extensions Repo (First Time)**:
+   - Open **Actions -> Build & Publish BingeLib Extensions Repo** and click **Run workflow** to build all 265 extensions from `extensions/` into the `repo` branch.
+4. **Add Extension Repo in App**:
+   - Go to **Browse -> Extensions -> Extension Repos** and add:
+     ```
+     https://raw.githubusercontent.com/ankit-sengupta05/BingeLib/repo/index.min.json
+     ```
+   - Install, update, or uninstall any extension directly inside **BingeLib**.
+
 ## Credits & License
 - Highly inspired by [Animiru](https://github.com/animiruorg/Animiru) and compatible with Animiru extensions.
+- Extensions mirrored from [yuzono/anime-extensions](https://github.com/yuzono/anime-extensions) (`extensions/`).
 - Licensed under **GPL-3.0** (see [LICENSE](LICENSE)).
