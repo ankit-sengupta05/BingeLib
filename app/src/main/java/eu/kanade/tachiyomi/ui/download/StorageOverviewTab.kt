@@ -182,6 +182,16 @@ class StorageOverviewViewModel(
         if (!dir.exists()) return 0L
         return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }
+
+    fun clearAppCache() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                context.cacheDir?.listFiles()?.forEach { it.deleteRecursively() }
+                context.externalCacheDir?.listFiles()?.forEach { it.deleteRecursively() }
+            }
+            refresh()
+        }
+    }
 }
 
 @Composable
@@ -293,7 +303,23 @@ fun StorageOverviewTab() {
                         modifier = Modifier.weight(1f),
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
-                            Text("App Cache", style = MaterialTheme.typography.labelMedium)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("App Cache", style = MaterialTheme.typography.labelMedium)
+                                Text(
+                                    text = "Clear",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { viewModel.clearAppCache() }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = formatSize(state.cacheBytes),

@@ -313,6 +313,20 @@ class DownloadManager(
 
     suspend fun cancelQueuedDownloads(downloads: List<Download>) {
         downloader.dequeue(downloads.map { it.episode })
+        withContext(Dispatchers.IO) {
+            downloads.forEach { dl ->
+                try {
+                    val tmpName = provider.getEpisodeDirName(
+                        dl.episode.name,
+                        dl.episode.scanlator,
+                        dl.episode.url,
+                    ) + "_tmp"
+                    val animeDir = provider.findAnimeDir(dl.anime.ogTitle, dl.source)
+                    animeDir?.findFile(tmpName)?.delete()
+                } catch (_: Exception) {
+                }
+            }
+        }
     }
 
     /**
