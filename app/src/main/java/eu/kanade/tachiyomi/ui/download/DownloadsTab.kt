@@ -158,6 +158,7 @@ class DownloadsTabViewModel(
     }
 
     fun deleteSeries(series: DownloadedSeriesUi) {
+        _series.value = _series.value.filterNot { it.title.equals(series.title, ignoreCase = true) }
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 val dlRoot = storageManager.getDownloadsDirectory()
@@ -497,7 +498,12 @@ fun DownloadsTab() {
                                 if (id > 0L) {
                                     navigator.push(AnimeRoute(id))
                                 } else {
-                                    navigator.push(GlobalSearchRoute(activeSeries.title))
+                                    val aid = activeSeries.animeId
+                                    if (aid != null && aid > 0L) {
+                                        navigator.push(AnimeRoute(aid))
+                                    } else {
+                                        navigator.push(GlobalSearchRoute(activeSeries.title))
+                                    }
                                 }
                             },
                         ) {

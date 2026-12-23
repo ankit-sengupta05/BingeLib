@@ -370,6 +370,26 @@ class DiscoverViewModel(
                                 }
                             }.orEmpty()
 
+                            if (pop.isNotEmpty()) {
+                                val srcSection = DiscoverSection(
+                                    id = "source_${source.name}",
+                                    title = "On ${source.name}",
+                                    subtitle = "Catalog from ${source.name}",
+                                    items = pop,
+                                    sourceId = source.id,
+                                )
+                                _state.update { cur ->
+                                    val updatedSections = (
+                                        cur.sections.filterNot { it.id == srcSection.id } +
+                                            srcSection
+                                        )
+                                    cur.copy(
+                                        isLoading = false,
+                                        heroItems = if (cur.heroItems.isEmpty()) pop.take(6) else cur.heroItems,
+                                        sections = updatedSections,
+                                    )
+                                }
+                            }
                             Triple(source.name, pop, latest)
                         }
                     }.awaitAll().forEach { (sourceName, pop, latest) ->
