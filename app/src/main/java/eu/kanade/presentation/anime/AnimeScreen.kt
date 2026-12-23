@@ -1273,6 +1273,27 @@ private fun LazyGridScope.sharedEpisodeItems(
                     }
                 }
                 // <-- AM (FILE_SIZE)
+                var localThumbUrl by remember(item.episode.id, item.downloadState) {
+                    mutableStateOf<String?>(null)
+                }
+                LaunchedEffect(item.episode.id, item.downloadState) {
+                    if (item.downloadState == Download.State.DOWNLOADED) {
+                        localThumbUrl = withContext(Dispatchers.IO) {
+                            try {
+                                val dp = context.appGraph.downloadProvider
+                                dp.findEpisodeDir(
+                                    item.episode.name,
+                                    item.episode.scanlator,
+                                    item.episode.url,
+                                    anime.ogTitle,
+                                    source,
+                                )?.findFile("thumb.jpg")?.uri?.toString()
+                            } catch (_: Exception) {
+                                null
+                            }
+                        }
+                    }
+                }
                 AnimeEpisodeListItem(
                     title = if (anime.displayMode == Anime.EPISODE_DISPLAY_NUMBER) {
                         stringResource(
@@ -1297,7 +1318,10 @@ private fun LazyGridScope.sharedEpisodeItems(
                     scanlator = item.episode.scanlator.takeIf { !it.isNullOrBlank() },
                     // AY -->
                     summary = item.episode.summary.takeIf { !it.isNullOrBlank() && showSummaries },
-                    previewUrl = (item.episode.previewUrl?.takeIf { it.isNotBlank() } ?: anime.thumbnailUrl)
+                    previewUrl = (
+                        localThumbUrl ?: item.episode.previewUrl?.takeIf { it.isNotBlank() }
+                            ?: anime.thumbnailUrl
+                        )
                         .takeIf { showPreviews },
                     // <-- AY
                     seen = item.episode.seen,
