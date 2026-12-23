@@ -32,7 +32,7 @@ class ChunkedDownloadEngine(
     private val store: ChunkedDownloadStore,
 ) {
     companion object {
-        private const val BUFFER_SIZE = 32 * 1024
+        private const val BUFFER_SIZE = 256 * 1024
         private const val PERSIST_INTERVAL_BYTES = 256 * 1024L
         private const val MAX_REPAIR_ATTEMPTS = 3
 

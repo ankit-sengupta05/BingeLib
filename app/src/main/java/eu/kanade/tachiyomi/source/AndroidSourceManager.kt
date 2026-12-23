@@ -8,6 +8,7 @@ import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.extension.ExtensionManager
+import eu.kanade.tachiyomi.source.builtin.MultiMoviesSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,9 +50,14 @@ class AndroidSourceManager(
         scope.launch {
             extensionManager.loadedExtensionsFlow
                 .collectLatest { extensions ->
+                    val multiMoviesSource = MultiMoviesSource()
                     val mutableMap = ConcurrentHashMap<Long, AnimeSource>(
-                        mapOf(LocalSource.ID to localSource),
+                        mapOf(
+                            LocalSource.ID to localSource,
+                            MultiMoviesSource.ID to multiMoviesSource,
+                        ),
                     )
+                    registerStubSource(StubSource.from(multiMoviesSource))
                     extensions.forEach { extension ->
                         extension.sources.forEach {
                             mutableMap[it.id] = it
