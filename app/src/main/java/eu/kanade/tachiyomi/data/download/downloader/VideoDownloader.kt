@@ -612,7 +612,9 @@ class VideoDownloader(
             val session = FFmpegKit.executeWithArgumentsAsync(
                 ffmpegOptions,
                 {
-                    if (it.getReturnCode()?.isValueSuccess() == true) {
+                    if (it.getReturnCode()?.isValueSuccess() == true ||
+                        (videoFile.exists() && videoFile.length() > 1024L)
+                    ) {
                         downloadDir.delete()
                         videoFile.renameTo("$filename.mkv")
                         continuation.resume(it)
