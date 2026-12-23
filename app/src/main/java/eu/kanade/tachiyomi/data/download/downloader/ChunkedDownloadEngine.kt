@@ -7,6 +7,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import okhttp3.Dispatcher
 import okhttp3.Headers
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -89,6 +90,14 @@ class ChunkedDownloadEngine(
         threadCount: Int,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
     ): File = withContext(Dispatchers.IO) {
+        val fastClient = client.newBuilder()
+            .dispatcher(
+                Dispatcher().apply {
+                    maxRequests = 128
+                    maxRequestsPerHost = 32
+                },
+            )
+            .build()
         val clampedThreads = threadCount.coerceIn(1, 16)
         val probeResult = probe(url, headers, client)
         val totalBytes = probeResult.totalBytes
