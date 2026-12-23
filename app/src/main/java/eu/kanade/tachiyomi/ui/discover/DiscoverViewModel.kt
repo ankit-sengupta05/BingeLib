@@ -267,6 +267,37 @@ class DiscoverViewModel(
                 return@launch
             }
 
+            // Emit local sections immediately so Home never blocks on slow extensions
+            val libraryItems = libraryAnime.map { it.toDiscoverItem() }
+            if (continueWatchingItems.isNotEmpty() || downloadedItems.isNotEmpty() || libraryItems.isNotEmpty()) {
+                val quickSections = buildList {
+                    if (continueWatchingItems.isNotEmpty()) {
+                        add(
+                            DiscoverSection(
+                                id = "continue_watching",
+                                title = "Continue Watching",
+                                subtitle = "Pick up right where you left off",
+                                items = continueWatchingItems,
+                            ),
+                        )
+                    }
+                    if (downloadedItems.isNotEmpty()) {
+                        add(DiscoverSection("downloaded", "Downloaded", "Ready for offline playback", downloadedItems))
+                    }
+                    if (libraryItems.isNotEmpty()) {
+                        add(DiscoverSection("library", "Your Library", "Saved series & watchlist", libraryItems))
+                    }
+                }
+                _state.update {
+                    it.copy(
+                        isOnline = true,
+                        isLoading = true,
+                        heroItems = if (it.heroItems.isEmpty()) downloadedItems.take(6).ifEmpty { libraryItems.take(6) } else it.heroItems,
+                        sections = if (it.sections.isEmpty()) quickSections else it.sections,
+                    )
+                }
+            }
+
             // Online mode: fetch in parallel from installed extensions (popular + latest)
             val sources = withContext(Dispatchers.IO) {
                 try {
@@ -284,7 +315,7 @@ class DiscoverViewModel(
                 coroutineScope {
                     sources.map { source ->
                         async {
-                            val pop = withTimeoutOrNull(8000L) {
+                            val pop = withTimeoutOrNull(5000L) {
                                 try {
                                     source.getPopularAnime(1).animes.take(15).mapIndexed { idx, sAnime ->
                                         DiscoverItem(
@@ -309,7 +340,7 @@ class DiscoverViewModel(
                                 }
                             }.orEmpty()
 
-                            val latest = withTimeoutOrNull(8000L) {
+                            val latest = withTimeoutOrNull(5000L) {
                                 try {
                                     source.getLatestUpdates(1).animes.take(12).mapIndexed { idx, sAnime ->
                                         DiscoverItem(

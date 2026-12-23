@@ -92,14 +92,7 @@ fun DiscoverTab() {
 
     Scaffold { contentPadding ->
         if (state.isLoading && state.heroItems.isEmpty() && state.sections.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(contentPadding),
-                contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator()
-            }
+            DiscoverSkeletonScreen(contentPadding = contentPadding)
             return@Scaffold
         }
 
@@ -602,6 +595,59 @@ private fun DiscoverPosterCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+    }
+}
+
+@Composable
+private fun DiscoverSkeletonScreen(contentPadding: PaddingValues) {
+    val skeletonColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f)
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(contentPadding),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        item {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(skeletonColor),
+            )
+        }
+        item {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(220.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(skeletonColor),
+            )
+        }
+        items(2) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(
+                    modifier = Modifier
+                        .width(160.dp)
+                        .height(20.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(skeletonColor),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    repeat(4) {
+                        Box(
+                            modifier = Modifier
+                                .width(116.dp)
+                                .aspectRatio(0.7f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(skeletonColor),
+                        )
+                    }
+                }
+            }
         }
     }
 }
