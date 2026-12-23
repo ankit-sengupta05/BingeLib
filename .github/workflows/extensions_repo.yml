@@ -29,7 +29,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build all extension APKs
-        run: ./gradlew assembleRelease --no-daemon --continue
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --continue
 
       - name: Publish to repo branch
         run: |
