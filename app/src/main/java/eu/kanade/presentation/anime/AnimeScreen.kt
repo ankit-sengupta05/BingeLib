@@ -1281,13 +1281,70 @@ private fun LazyGridScope.sharedEpisodeItems(
                         localThumbUrl = withContext(Dispatchers.IO) {
                             try {
                                 val dp = context.appGraph.downloadProvider
-                                dp.findEpisodeDir(
+                                val epDir = dp.findEpisodeDir(
                                     item.episode.name,
                                     item.episode.scanlator,
                                     item.episode.url,
                                     anime.ogTitle,
                                     source,
-                                )?.findFile("thumb.jpg")?.uri?.toString()
+                                )
+                                val existing = epDir?.findFile("thumb.jpg")?.uri?.toString()
+                                if (existing != null) {
+                                    existing
+                                } else if (epDir != null) {
+                                    val videoExts = setOf("mp4", "mkv", "webm", "avi", "mov", "m4v", "ts")
+                                    val videoFile = epDir.listFiles().orEmpty()
+                                        .firstOrNull {
+                                            it.isFile &&
+                                                it.name?.substringAfterLast('.', "")?.lowercase() in videoExts
+                                        }
+                                    if (videoFile != null) {
+                                        val retriever = android.media.MediaMetadataRetriever()
+                                        try {
+                                            retriever.setDataSource(context, videoFile.uri)
+                                            val durMs = retriever.extractMetadata(
+                                                android.media.MediaMetadataRetriever.METADATA_KEY_DURATION,
+                                            )?.toLongOrNull() ?: 0L
+                                            val pct = (20..65).random() / 100.0
+                                            val timeUs = if (durMs >
+                                                10_000L
+                                            ) {
+                                                (durMs * pct * 1000L).toLong()
+                                            } else {
+                                                5_000_000L
+                                            }
+                                            val bmp = retriever.getFrameAtTime(
+                                                timeUs,
+                                                android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                                            )
+                                            if (bmp != null) {
+                                                val thumbFile = epDir.createFile("thumb.jpg")
+                                                if (thumbFile != null) {
+                                                    context.contentResolver.openOutputStream(thumbFile.uri)?.use { os ->
+                                                        bmp.compress(
+                                                            android.graphics.Bitmap.CompressFormat.JPEG,
+                                                            82,
+                                                            os,
+                                                        )
+                                                    }
+                                                }
+                                                bmp.recycle()
+                                                thumbFile?.uri?.toString()
+                                            } else {
+                                                null
+                                            }
+                                        } finally {
+                                            try {
+                                                retriever.release()
+                                            } catch (_: Exception) {
+                                            }
+                                        }
+                                    } else {
+                                        null
+                                    }
+                                } else {
+                                    null
+                                }
                             } catch (_: Exception) {
                                 null
                             }
