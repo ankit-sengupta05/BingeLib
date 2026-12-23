@@ -1297,7 +1297,8 @@ private fun LazyGridScope.sharedEpisodeItems(
                     scanlator = item.episode.scanlator.takeIf { !it.isNullOrBlank() },
                     // AY -->
                     summary = item.episode.summary.takeIf { !it.isNullOrBlank() && showSummaries },
-                    previewUrl = item.episode.previewUrl.takeIf { !it.isNullOrBlank() && showPreviews },
+                    previewUrl = (item.episode.previewUrl?.takeIf { it.isNotBlank() } ?: anime.thumbnailUrl)
+                        .takeIf { showPreviews },
                     // <-- AY
                     seen = item.episode.seen,
                     bookmark = item.episode.bookmark,
