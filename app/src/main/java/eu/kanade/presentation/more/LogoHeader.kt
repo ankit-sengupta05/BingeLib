@@ -22,7 +22,7 @@ fun LogoHeader() {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Image(
-            painter = painterResource(R.drawable.ic_launcher_foreground),
+            painter = painterResource(R.drawable.ic_bingelib_logo),
             contentDescription = "BingeLib",
             modifier = Modifier
                 .padding(vertical = 12.dp)
