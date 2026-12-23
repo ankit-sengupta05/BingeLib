@@ -106,7 +106,11 @@ class DownloadStore(
                 } ?: continue
                 val source = sourceManager.get(anime.source) as? AnimeHttpSource ?: continue
                 val episode = getEpisode.await(episodeId) ?: continue
-                downloads.add(Download(source, anime, episode))
+                downloads.add(
+                    Download(source, anime, episode).apply {
+                        status = Download.State.PAUSED
+                    },
+                )
             }
         }
 
