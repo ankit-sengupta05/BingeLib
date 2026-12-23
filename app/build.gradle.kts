@@ -30,7 +30,7 @@ android {
         applicationId = "app.binglib.stream"
 
         versionCode = 159
-        versionName = "0.20.1.2"
+        versionName = "1.0.0"
 
         buildConfigField("boolean", "UPDATER_ENABLED", "${Config.enableUpdater}")
         // AM -->
