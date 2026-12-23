@@ -271,10 +271,8 @@ class Downloader(
                     val activeDownloads = queue.asSequence()
                         // Ignore completed, errored, and paused downloads
                         .filter { it.status.value <= Download.State.DOWNLOADING.value }
-                        .groupBy { it.anime.id }
-                        .toList()
                         .take(parallelPackages.coerceIn(1, 8))
-                        .map { (_, downloads) -> downloads.first() }
+                        .toList()
                     emit(activeDownloads)
 
                     if (activeDownloads.isEmpty()) break
