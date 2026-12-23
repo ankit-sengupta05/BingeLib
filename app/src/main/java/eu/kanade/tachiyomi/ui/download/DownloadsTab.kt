@@ -157,6 +157,18 @@ class DownloadsTabViewModel(
         }
     }
 
+    suspend fun resolveValidAnimeId(series: DownloadedSeriesUi): Long? {
+        val aid = series.animeId
+        if (aid <= 0L) return null
+        return withContext(Dispatchers.IO) {
+            try {
+                animeRepository.getAnimeById(aid).id
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
     fun deleteSeries(series: DownloadedSeriesUi) {
         _series.value = _series.value.filterNot { it.title.equals(series.title, ignoreCase = true) }
         viewModelScope.launch {
@@ -337,6 +349,7 @@ class DownloadsTabViewModel(
 @Composable
 fun DownloadsTab() {
     val navigator = LocalNavigator.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val viewModel = metroViewModel<DownloadsTabViewModel>()
     val seriesList by viewModel.series.collectAsStateWithLifecycle()
     var selectedSeries by remember { mutableStateOf<DownloadedSeriesUi?>(null) }
@@ -493,16 +506,14 @@ fun DownloadsTab() {
                         }
                         TextButton(
                             onClick = {
-                                val id = activeSeries.animeId
+                                val targetSeries = activeSeries
                                 selectedSeries = null
-                                if (id > 0L) {
-                                    navigator.push(AnimeRoute(id))
-                                } else {
-                                    val aid = activeSeries.animeId
+                                scope.launch {
+                                    val aid = viewModel.resolveValidAnimeId(targetSeries)
                                     if (aid != null && aid > 0L) {
                                         navigator.push(AnimeRoute(aid))
                                     } else {
-                                        navigator.push(GlobalSearchRoute(activeSeries.title))
+                                        navigator.push(GlobalSearchRoute(targetSeries.title))
                                     }
                                 }
                             },
