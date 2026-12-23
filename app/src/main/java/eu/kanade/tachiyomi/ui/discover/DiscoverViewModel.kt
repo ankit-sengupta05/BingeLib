@@ -292,7 +292,13 @@ class DiscoverViewModel(
                     it.copy(
                         isOnline = true,
                         isLoading = true,
-                        heroItems = if (it.heroItems.isEmpty()) downloadedItems.take(6).ifEmpty { libraryItems.take(6) } else it.heroItems,
+                        heroItems = if (it.heroItems.isEmpty()) {
+                            downloadedItems.take(6).ifEmpty {
+                                libraryItems.take(6)
+                            }
+                        } else {
+                            it.heroItems
+                        },
                         sections = if (it.sections.isEmpty()) quickSections else it.sections,
                     )
                 }
@@ -374,7 +380,6 @@ class DiscoverViewModel(
             }
 
             val catalogueItems = popularBySource.values.flatten()
-            val libraryItems = libraryAnime.map { it.toDiscoverItem() }
             val allOnline = (catalogueItems + latestItems + libraryItems).distinctBy { it.title }
             val trending = allOnline.take(12)
             val movies = allOnline.filter { it.isMovie }
