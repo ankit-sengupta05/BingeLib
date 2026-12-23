@@ -1,0 +1,278 @@
+package eu.kanade.tachiyomi.animeextension.pt.animesonlinecloud
+
+import aniyomi.lib.bloggerextractor.BloggerExtractor
+import eu.kanade.tachiyomi.animeextension.pt.animesonlinecloud.extractors.UniversalExtractor
+import eu.kanade.tachiyomi.animesource.model.AnimeFilter
+import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
+import eu.kanade.tachiyomi.animesource.model.SAnime
+import eu.kanade.tachiyomi.animesource.model.Video
+import eu.kanade.tachiyomi.multisrc.dooplay.DooPlay
+import keiyoushi.annotation.Source
+import keiyoushi.network.get
+import keiyoushi.utils.bodyString
+import keiyoushi.utils.parseAs
+import kotlinx.serialization.Serializable
+import okhttp3.CacheControl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
+
+@Source
+abstract class AnimesOnlineCloud : DooPlay() {
+    // ============================== Popular ===============================
+    override fun popularAnimeUrl(page: Int) = "$baseUrl/anime"
+
+    // =============================== Latest ===============================
+    override fun latestUpdatesNextPageSelector() = "div.pagination > a.arrow_pag > i.fa-caret-right"
+
+    // =============================== Search ===============================
+    override fun searchAnimeUrl(page: Int, query: String, filters: AnimeFilterList): String {
+        val filterList = if (filters.isEmpty()) getFilterList() else filters
+
+        val orderByFilter = filterList.find { it is OrderByFilter } as? OrderByFilter
+        val orderFilter = filterList.find { it is OrderFilter } as? OrderFilter
+
+        val url = baseUrl.toHttpUrl().newBuilder().apply {
+            filterList.firstOrNull { it is UriPartFilter && it.state != 0 }?.let {
+                val filter = it as UriPartFilter
+                addEncodedPathSegments(filter.toUriPart())
+            }
+
+            if (page > 1) {
+                addPathSegment("page")
+                addPathSegment(page.toString())
+            }
+
+            addPathSegment("")
+            addQueryParameter("s", query)
+
+            // order (optional)
+            if (orderByFilter != null) addQueryParameter("orderby", orderByFilter.selected)
+            if (orderFilter != null) addQueryParameter("order", orderFilter.selected)
+        }.build()
+
+        return url.toString()
+    }
+
+    // =========================== Anime Details ============================
+    override val additionalInfoSelector = "div.wp-content"
+
+    override fun Document.getDescription(): String = select("$additionalInfoSelector p")
+        .first { !it.text().contains("Título Alternativo") }
+        ?.let { it.text() + "\n" }
+        ?: ""
+
+    fun Document.getAlternativeTitle(): String = select("$additionalInfoSelector p")
+        .first { it.text().contains("Título Alternativo") }
+        ?.let { it.text() + "\n" }
+        ?: ""
+
+    override fun animeDetailsParse(document: Document): SAnime {
+        val sheader = document.selectFirst("div.sheader")!!
+        return SAnime.create().apply {
+            setUrlWithoutDomain(document.location())
+            sheader.selectFirst("div.poster > img")!!.let {
+                thumbnail_url = it.getImageUrl()
+                title = it.attr("alt").ifEmpty {
+                    sheader.selectFirst("div.data > h1")!!.text()
+                }.trim()
+            }
+
+            genre = sheader.select("div.data div.sgeneros > a")
+                .eachText()
+                .joinToString()
+
+            // description = document.getDescription()
+            document.selectFirst("div#info")?.let { info ->
+                description = buildString {
+                    append(document.getDescription())
+                    append(document.getAlternativeTitle())
+                    additionalInfoItems.forEach {
+                        info.getInfo(it)?.let(::append)
+                    }
+                }
+            }
+        }
+    }
+
+    // ============================ Video Links =============================
+    override val playerOptionSelector = "ul#playeroptionsul li"
+
+    override fun playerName(player: Element): String = player.selectFirst("span.title")?.text().orEmpty()
+        .run {
+            when (this.uppercase()) {
+                "SD" -> "360p"
+                "HD" -> "720p"
+                "SD/HD", "SD / HD" -> "720p"
+                "FHD", "FULLHD", "FULLHD / HLS" -> "1080p"
+                else -> this
+            }
+        }
+
+    private val bloggerExtractor by lazy { BloggerExtractor(client) }
+    private val universalExtractor by lazy { UniversalExtractor(client) }
+
+    override suspend fun playerVideoList(player: Element, name: String, pageUrl: String): List<Video> {
+        val url = getPlayerUrl(player)
+
+        val videos = when {
+            "blogger.com" in url -> bloggerExtractor.videosFromUrl(url, headers)
+
+            "jwplayer?source=" in url -> {
+                val videoUrl = url.toHttpUrl().queryParameter("source") ?: return emptyList()
+
+                val videoHeaders = headers.newBuilder()
+                    .add("Accept", "*/*")
+                    .add("Host", videoUrl.toHttpUrl().host)
+                    .add("Origin", "https://${url.toHttpUrl().host}")
+                    .add("Referer", "https://${url.toHttpUrl().host}/")
+                    .build()
+
+                return listOf(
+                    Video(videoUrl = videoUrl, videoTitle = name, headers = videoHeaders),
+                )
+            }
+
+            else -> emptyList()
+        }
+
+        if (videos.isEmpty()) {
+            return universalExtractor.videosFromUrl(url, headers, name)
+        }
+        return videos
+    }
+
+    override suspend fun getPlayerUrl(player: Element): String {
+        val type = player.attr("data-type")
+        val id = player.attr("data-post")
+        val num = player.attr("data-nume")
+        return client.get("$baseUrl/wp-json/dooplayer/v2/$id/$type/$num", CacheControl.FORCE_NETWORK)
+            .bodyString()
+            .substringAfter("\"embed_url\":\"")
+            .substringBefore("\",")
+            .replace("\\", "")
+    }
+
+    // ============================== Filters ===============================
+    @Volatile
+    private var hasFetchedGenresArray = false
+
+    override val genreFilterHeader = "Apenas um tipo de filtro por vez"
+    override fun genresListUrl() = "$baseUrl/wp-json/wp/v2/genres?per_page=100&_fields[]=name&_fields[]=link"
+
+    override fun getFilterList(): AnimeFilterList = if (hasFetchedGenresArray) {
+        AnimeFilterList(
+            AnimeFilter.Header(genreFilterHeader),
+            AudioFilter(),
+            FetchedGenresFilter(genresListMessage, genresArray),
+            AnimeFilter.Separator(),
+            OrderByFilter(),
+            OrderFilter(),
+        )
+    } else if (fetchGenres) {
+        AnimeFilterList(AnimeFilter.Header(genresMissingWarning))
+    } else {
+        AnimeFilterList()
+    }
+
+    override suspend fun fetchGenresList() {
+        if (hasFetchedGenresArray) return
+
+        val items = client.get(genresListUrl())
+            .parseAs<List<GenreDto>>()
+            .let(::genresListParse)
+        if (items.isNotEmpty()) {
+            genresArray = items
+            hasFetchedGenresArray = true
+        }
+    }
+
+    fun genresListParse(genres: List<GenreDto>): Array<Pair<String, String>> {
+        val items = genres.map {
+            val name = it.name
+            val value = it.link.substringAfter("$baseUrl/").removeSuffix("/")
+            Pair(name, value)
+        }.toTypedArray()
+
+        return if (items.isEmpty()) {
+            items
+        } else {
+            arrayOf(Pair(selectFilterText, "")) + items
+        }
+    }
+
+    private class AudioFilter :
+        UriPartFilter(
+            "Áudio",
+            arrayOf(
+                Pair("Todos", ""),
+                Pair("Dublado", "tipo/dublado"),
+                Pair("Legendado", "tipo/legendado"),
+            ),
+        )
+
+    private abstract class SelectFilter(
+        name: String,
+        private val options: Array<Pair<String, String>>,
+    ) : AnimeFilter.Select<String>(name, options.map { it.first }.toTypedArray()) {
+        val selected
+            get() = options[state].second
+    }
+
+    private class OrderByFilter :
+        SelectFilter(
+            "Ordenar Por",
+            arrayOf(
+                Pair("Data de Criação", "date"),
+                Pair("Data de Modificação", "modified"),
+                Pair("Título", "title"),
+            ),
+        )
+
+    private class OrderFilter :
+        SelectFilter(
+            "Ordem",
+            arrayOf(
+                Pair("Descendente", "desc"),
+                Pair("Ascendente", "asc"),
+            ),
+        )
+
+    // ============================= Utilities ==============================
+    override fun List<Video>.sortVideos(): List<Video> {
+        val quality = preferences.getString(videoSortPrefKey, videoSortPrefDefault)!!
+
+        return sortedWith(
+            compareByDescending<Video> { it.videoTitle.contains(quality) }
+                .thenByDescending {
+                    REGEX_QUALITY.find(it.videoTitle)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                },
+        ).preferFirst { it.videoTitle.contains(quality) }
+    }
+
+    override fun Element.getImageUrl(): String {
+        val url = when {
+            hasAttr("data-src") -> attr("abs:data-src")
+            hasAttr("data-lazy-src") -> attr("abs:data-lazy-src")
+            hasAttr("srcset") -> attr("abs:srcset").substringBefore(" ")
+            else -> attr("abs:src")
+        }
+
+        // Remove the "-<width>x<height>" suffix before the file extension:
+        // ex: ".../file-200x300.jpg" -> ".../file.jpg"
+        return url.replace(REGEX_IMAGE_SIZE_SUFFIX, "")
+    }
+
+    @Serializable
+    data class GenreDto(
+        val name: String,
+        val link: String,
+    )
+
+    companion object {
+        private val REGEX_QUALITY by lazy { Regex("""(\d+)p""") }
+        private val REGEX_IMAGE_SIZE_SUFFIX by lazy {
+            Regex("""-\d+x\d+(?=\.[A-Za-z0-9]+$)""")
+        }
+    }
+}
