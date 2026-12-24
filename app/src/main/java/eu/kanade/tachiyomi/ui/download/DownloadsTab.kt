@@ -218,6 +218,17 @@ class DownloadsTabViewModel(
                         target?.delete()
                     }
                 }
+                val aid = resolveValidAnimeId(series) ?: series.animeId
+                if (aid > 0L) {
+                    try {
+                        val anime = animeRepository.getAnimeById(aid)
+                        val src = sourceManager.get(anime.source)
+                        if (src != null) {
+                            downloadManager.deleteAnime(anime, src)
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
             }
             refresh()
         }
