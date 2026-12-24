@@ -20,16 +20,23 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -230,11 +237,13 @@ class StatisticsTabViewModel(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StatisticsTab() {
     val navigator = LocalNavigator.current
     val viewModel = metroViewModel<StatisticsTabViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
+    var expandedChart by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.refresh()
@@ -383,11 +392,20 @@ fun StatisticsTab() {
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(modifier = Modifier.padding(18.dp)) {
-                            Text(
-                                text = "Watch Hours & Rewatches",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Watch Hours & Rewatches",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                TextButton(onClick = { expandedChart = "watchtime" }) {
+                                    Text("Expand")
+                                }
+                            }
                             if (state.totalRewatchMinutes > 0L) {
                                 Text(
                                     text = "Rewatched: ${state.totalRewatchMinutes / 60}h " +
@@ -474,11 +492,20 @@ fun StatisticsTab() {
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(modifier = Modifier.padding(18.dp)) {
-                            Text(
-                                text = "Downloaded Series & Movies",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Downloaded Series & Movies",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                TextButton(onClick = { expandedChart = "downloaded" }) {
+                                    Text("Expand")
+                                }
+                            }
                             Spacer(modifier = Modifier.height(14.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -597,6 +624,134 @@ fun StatisticsTab() {
                                         .clip(RoundedCornerShape(3.dp)),
                                     strokeCap = StrokeCap.Round,
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val activeChart = expandedChart
+        if (activeChart != null) {
+            ModalBottomSheet(
+                onDismissRequest = { expandedChart = null },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            ) {
+                val palette = listOf(
+                    Color(0xFF34C759),
+                    Color(0xFF2289D4),
+                    Color(0xFFFF9F0A),
+                    Color(0xFFAF52DE),
+                    Color(0xFFE5322D),
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                ) {
+                    val titleText = when (activeChart) {
+                        "watchtime" -> "Watch Hours & Rewatches (All)"
+                        else -> "Downloaded Series & Movies (All)"
+                    }
+                    Text(
+                        text = titleText,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    LazyColumn(
+                        modifier = Modifier.height(460.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(bottom = 28.dp),
+                    ) {
+                        if (activeChart == "watchtime") {
+                            val totalMins = state.watchTimeSeries.sumOf { it.watchMinutes }.coerceAtLeast(1L)
+                            items(state.watchTimeSeries, key = { "wt_${it.animeId}" }) { item ->
+                                val idx = state.watchTimeSeries.indexOf(item)
+                                val pct = (item.watchMinutes * 100f) / totalMins
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            expandedChart = null
+                                            navigator.push(AnimeRoute(item.animeId))
+                                        }
+                                        .padding(vertical = 4.dp),
+                                ) {
+                                    AsyncImage(
+                                        model = item.coverUrl,
+                                        contentDescription = item.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(width = 36.dp, height = 50.dp)
+                                            .clip(RoundedCornerShape(6.dp)),
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(palette[idx % palette.size]),
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        val tag = if (item.isRewatch) " • Rewatch" else ""
+                                        Text(
+                                            item.title,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            "${item.watchMinutes / 60}h ${item.watchMinutes % 60}m " +
+                                                "(${String.format("%.1f", pct)}%)$tag",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            val totalEps = state.downloadedSeries.sumOf { it.episodeCount }.coerceAtLeast(1)
+                            items(state.downloadedSeries, key = { "dl_${it.title}" }) { item ->
+                                val idx = state.downloadedSeries.indexOf(item)
+                                val pct = (item.episodeCount * 100f) / totalEps
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp),
+                                ) {
+                                    AsyncImage(
+                                        model = item.coverUrl,
+                                        contentDescription = item.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(width = 36.dp, height = 50.dp)
+                                            .clip(RoundedCornerShape(6.dp)),
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(palette[idx % palette.size]),
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            item.title,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            "${item.episodeCount} eps (${String.format("%.1f", pct)}%)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
