@@ -223,7 +223,14 @@ class DownloadsTabViewModel(
             val durMs = retriever.extractMetadata(
                 MediaMetadataRetriever.METADATA_KEY_DURATION,
             )?.toLongOrNull() ?: 0L
-            durMs > 10_000L
+            if (durMs <= 10_000L) return false
+            val endFrame = retriever.getFrameAtTime(
+                ((durMs - 3000L).coerceAtLeast(1000L)) * 1000L,
+                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+            )
+            val ok = endFrame != null
+            endFrame?.recycle()
+            ok
         } catch (_: Exception) {
             false
         } finally {
