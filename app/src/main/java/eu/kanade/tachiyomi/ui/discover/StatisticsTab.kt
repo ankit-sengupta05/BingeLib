@@ -377,13 +377,6 @@ fun StatisticsTab() {
 
             if (state.watchTimeSeries.isNotEmpty()) {
                 item {
-                    val timePalette = listOf(
-                        Color(0xFF34C759),
-                        Color(0xFF2289D4),
-                        Color(0xFFFF9F0A),
-                        Color(0xFFAF52DE),
-                        Color(0xFFE5322D),
-                    )
                     val timeTotal = state.watchTimeSeries.sumOf { it.watchMinutes }.coerceAtLeast(1L)
                     Surface(
                         shape = RoundedCornerShape(22.dp),
@@ -421,10 +414,10 @@ fun StatisticsTab() {
                             ) {
                                 Canvas(modifier = Modifier.size(110.dp)) {
                                     var startAngle = -90f
-                                    state.watchTimeSeries.take(5).forEachIndexed { idx, item ->
+                                    state.watchTimeSeries.forEach { item ->
                                         val sweep = (item.watchMinutes.toFloat() / timeTotal) * 360f
                                         drawArc(
-                                            color = timePalette[idx % timePalette.size],
+                                            color = uniqueSeriesColor(item.title),
                                             startAngle = startAngle,
                                             sweepAngle = sweep,
                                             useCenter = false,
@@ -435,7 +428,7 @@ fun StatisticsTab() {
                                 }
                                 Spacer(modifier = Modifier.width(16.dp))
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    state.watchTimeSeries.take(5).forEachIndexed { idx, item ->
+                                    state.watchTimeSeries.take(5).forEach { item ->
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             modifier = Modifier.clickable {
@@ -455,7 +448,7 @@ fun StatisticsTab() {
                                                 modifier = Modifier
                                                     .size(8.dp)
                                                     .clip(CircleShape)
-                                                    .background(timePalette[idx % timePalette.size]),
+                                                    .background(uniqueSeriesColor(item.title)),
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
                                             val tag = if (item.isRewatch) " (Rewatch)" else ""
@@ -759,6 +752,13 @@ fun StatisticsTab() {
             }
         }
     }
+}
+
+private fun uniqueSeriesColor(title: String): Color {
+    val base = title.replace(Regex("(?i)\\s*[-:]?\\s*(?:season|part|cour)\\s*\\d+.*"), "").trim()
+    val hash = kotlin.math.abs(base.lowercase().hashCode())
+    val hue = ((hash % 360) + 360) % 360
+    return Color.hsv(hue.toFloat(), 0.72f, 0.94f)
 }
 
 @Composable
