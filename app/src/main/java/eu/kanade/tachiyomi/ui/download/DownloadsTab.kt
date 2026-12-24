@@ -241,6 +241,45 @@ class DownloadsTabViewModel(
         }
     }
 
+    private fun baseSeriesTitle(title: String): String =
+        title.replace(Regex("(?i)\\s*[-:_]?\\s*(?:season|part|cour)\\s*\\d+.*"), "").trim()
+            .ifBlank { title }
+
+    fun downloadAllSeasons(series: DownloadedSeriesUi) {
+        viewModelScope.launch {
+            val queued = withContext(Dispatchers.IO) {
+                val baseNorm = normTitle(baseSeriesTitle(series.title))
+                var count = 0
+                for (src in sourceManager.getAll()) {
+                    val matchingAnime = animeRepository.getAnimeBySource(src.id)
+                        .filter { normTitle(baseSeriesTitle(it.title)) == baseNorm }
+                    for (anime in matchingAnime) {
+                        val eps = getEpisodesByAnimeId.await(anime.id)
+                            .filter {
+                                !downloadManager.isEpisodeDownloaded(
+                                    it.name,
+                                    it.scanlator,
+                                    anime.ogTitle,
+                                    anime.title,
+                                    anime.source,
+                                )
+                            }
+                        if (eps.isNotEmpty()) {
+                            downloadManager.downloadEpisodes(anime, eps)
+                            count += eps.size
+                        }
+                    }
+                }
+                count
+            }
+            Toast.makeText(
+                context,
+                if (queued > 0) "Queued $queued episodes across all seasons" else "All seasons already downloaded",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+
     fun verifyAndRepairSeries(series: DownloadedSeriesUi) {
         viewModelScope.launch {
             val (total, repaired) = withContext(Dispatchers.IO) {
@@ -443,26 +482,36 @@ class DownloadsTabViewModel(
                     }
                 } catch (_: Exception) {
                 }
+                val groupedSeries = mutableMapOf<String, MutableList<Pair<String, DownloadedSeasonUi>>>()
+                val coverByBase = mutableMapOf<String, String?>()
+                val animeIdByBase = mutableMapOf<String, Long>()
                 val dlRoot = storageManager.getDownloadsDirectory()
                 if (dlRoot != null && dlRoot.exists() && dlRoot.isDirectory) {
                     var syntheticId = -1000L
                     for (sourceDir in dlRoot.listFiles().orEmpty().filter { it.isDirectory }) {
                         for (animeDir in sourceDir.listFiles().orEmpty().filter { it.isDirectory }) {
                             val title = animeDir.name ?: continue
-                            if (normTitle(title) in existingTitles.map(::normTitle)) continue
                             val epDirs = animeDir.listFiles().orEmpty().filter { it.isDirectory }
                             if (epDirs.isEmpty()) continue
-                            existingTitles.add(title.lowercase())
+                            val baseTitle = baseSeriesTitle(title)
+                            val baseKey = normTitle(baseTitle)
                             val srcDirName = sourceDir.name.orEmpty().lowercase()
                             val dbMatch = dbBySourceAndTitle[srcDirName to normTitle(title)]
                                 ?: dbByTitle[normTitle(title)]
                             val coverUri = listOf("cover.jpg", "cover.png", "cover.webp")
                                 .firstNotNullOfOrNull { animeDir.findFile(it)?.uri?.toString() }
                                 ?: dbMatch?.thumbnailUrl
+                            coverByBase.putIfAbsent(baseKey, coverUri)
+                            if (dbMatch != null) {
+                                animeIdByBase.putIfAbsent(baseKey, dbMatch.id)
+                            }
+                            val seasonMatch = Regex("(?i)(?:season|s)\\s*(\\d+)").find(title)
+                            val seasonNum = seasonMatch?.groupValues?.getOrNull(1)?.toIntOrNull()
+                                ?: ((groupedSeries[baseKey]?.size ?: 0) + 1)
                             val eps = epDirs.mapIndexed { idx, epDir ->
                                 val existingThumb = epDir.findFile("thumb.jpg")?.uri?.toString()
                                 if (existingThumb == null) {
-                                    pendingThumbDirs.add(Triple(title, idx, epDir))
+                                    pendingThumbDirs.add(Triple(baseTitle, idx, epDir))
                                 }
                                 DownloadedEpisodeUi(
                                     id = syntheticId * 1000L - idx,
@@ -472,24 +521,30 @@ class DownloadsTabViewModel(
                                     thumbnailUrl = existingThumb ?: coverUri,
                                 )
                             }
-                            result.add(
-                                DownloadedSeriesUi(
-                                    animeId = dbMatch?.id ?: syntheticId--,
-                                    title = title,
-                                    coverUrl = coverUri,
-                                    downloadedCount = eps.size,
-                                    seasons = listOf(
-                                        DownloadedSeasonUi(
-                                            seasonNumber = 1,
-                                            name = "Season 1",
-                                            wallpaperUrl = coverUri,
-                                            episodes = eps,
-                                        ),
-                                    ),
+                            syntheticId--
+                            groupedSeries.getOrPut(baseKey) { mutableListOf() }.add(
+                                baseTitle to DownloadedSeasonUi(
+                                    seasonNumber = seasonNum,
+                                    name = "Season $seasonNum",
+                                    wallpaperUrl = coverUri,
+                                    episodes = eps,
                                 ),
                             )
                         }
                     }
+                }
+                groupedSeries.forEach { (baseKey, seasonPairs) ->
+                    val displayTitle = seasonPairs.first().first
+                    val seasons = seasonPairs.map { it.second }.sortedBy { it.seasonNumber }
+                    result.add(
+                        DownloadedSeriesUi(
+                            animeId = animeIdByBase[baseKey] ?: -1L,
+                            title = displayTitle,
+                            coverUrl = coverByBase[baseKey],
+                            downloadedCount = seasons.sumOf { it.episodes.size },
+                            seasons = seasons,
+                        ),
+                    )
                 }
                 result
             }
@@ -713,6 +768,11 @@ fun DownloadsTab() {
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                        }
+                        TextButton(
+                            onClick = { viewModel.downloadAllSeasons(activeSeries) },
+                        ) {
+                            Text("DL All")
                         }
                         TextButton(
                             onClick = { viewModel.verifyAndRepairSeries(activeSeries) },
