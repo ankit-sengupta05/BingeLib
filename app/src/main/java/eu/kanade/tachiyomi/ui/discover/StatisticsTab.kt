@@ -62,8 +62,7 @@ import mihon.core.navigation.LocalNavigator
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Refresh
 import tachiyomi.domain.anime.interactor.GetLibraryAnime
-import tachiyomi.domain.anime.repository.AnimeRepository
-import tachiyomi.domain.source.service.SourceManager
+import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.storage.service.StorageManager
 import tachiyomi.presentation.core.components.material.Scaffold
 
@@ -84,6 +83,15 @@ data class DownloadedStatItem(
 )
 
 @Immutable
+data class RewatchStatItem(
+    val animeId: Long,
+    val title: String,
+    val coverUrl: String?,
+    val watchMinutes: Long,
+    val isRewatch: Boolean,
+)
+
+@Immutable
 data class StatsUiState(
     val totalLibrary: Int = 0,
     val completedCount: Int = 0,
@@ -91,8 +99,10 @@ data class StatsUiState(
     val planToWatchCount: Int = 0,
     val totalEpisodesSeen: Long = 0L,
     val totalWatchMinutes: Long = 0L,
+    val totalRewatchMinutes: Long = 0L,
     val totalEpisodesDownloaded: Int = 0,
     val downloadedSeries: List<DownloadedStatItem> = emptyList(),
+    val watchTimeSeries: List<RewatchStatItem> = emptyList(),
     val seriesItems: List<SeriesStatItem> = emptyList(),
 )
 
@@ -101,6 +111,7 @@ data class StatsUiState(
 @ContributesIntoMap(AppScope::class)
 class StatisticsTabViewModel(
     private val getLibraryAnime: GetLibraryAnime,
+    private val getHistory: GetHistory,
     private val downloadManager: DownloadManager,
     private val storageManager: StorageManager,
 ) : ViewModel() {
@@ -139,7 +150,27 @@ class StatisticsTabViewModel(
                 val watching = library.count { it.seenCount > 0 && it.seenCount < it.totalCount }
                 val plan = (total - completed - watching).coerceAtLeast(0)
                 val seenSum = library.sumOf { it.seenCount }
-                val watchMinutes = seenSum * 24L
+                val watchTimeList = library.mapNotNull { lib ->
+                    val histEntries = try {
+                        getHistory.await(lib.anime.id)
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    val baseMins = lib.seenCount * 24L
+                    val histMins = histEntries.size * 24L
+                    val totalMins = maxOf(baseMins, histMins)
+                    if (totalMins <= 0L) return@mapNotNull null
+                    val isRewatch = histEntries.size > lib.seenCount
+                    RewatchStatItem(
+                        animeId = lib.anime.id,
+                        title = lib.anime.title,
+                        coverUrl = lib.anime.thumbnailUrl,
+                        watchMinutes = totalMins,
+                        isRewatch = isRewatch,
+                    )
+                }.sortedByDescending { it.watchMinutes }
+                val watchMinutes = watchTimeList.sumOf { it.watchMinutes }.coerceAtLeast(seenSum * 24L)
+                val rewatchMinutes = watchTimeList.filter { it.isRewatch }.sumOf { it.watchMinutes }
                 val dlSeriesMap = mutableMapOf<String, Int>()
                 val items = library.map { lib ->
                     val dlCount = try {
@@ -183,8 +214,10 @@ class StatisticsTabViewModel(
                     planToWatchCount = plan,
                     totalEpisodesSeen = seenSum,
                     totalWatchMinutes = watchMinutes,
+                    totalRewatchMinutes = rewatchMinutes,
                     totalEpisodesDownloaded = dlSum,
                     downloadedSeries = downloadedList,
+                    watchTimeSeries = watchTimeList,
                     seriesItems = items,
                 )
             }
@@ -321,6 +354,97 @@ fun StatisticsTab() {
                                             text = "$label: $count",
                                             style = MaterialTheme.typography.bodyMedium,
                                         )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (state.watchTimeSeries.isNotEmpty()) {
+                item {
+                    val timePalette = listOf(
+                        Color(0xFF34C759),
+                        Color(0xFF2289D4),
+                        Color(0xFFFF9F0A),
+                        Color(0xFFAF52DE),
+                        Color(0xFFE5322D),
+                    )
+                    val timeTotal = state.watchTimeSeries.sumOf { it.watchMinutes }.coerceAtLeast(1L)
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(18.dp)) {
+                            Text(
+                                text = "Watch Hours & Rewatches",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            if (state.totalRewatchMinutes > 0L) {
+                                Text(
+                                    text = "Rewatched: ${state.totalRewatchMinutes / 60}h " +
+                                        "${state.totalRewatchMinutes % 60}m",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Canvas(modifier = Modifier.size(110.dp)) {
+                                    var startAngle = -90f
+                                    state.watchTimeSeries.take(5).forEachIndexed { idx, item ->
+                                        val sweep = (item.watchMinutes.toFloat() / timeTotal) * 360f
+                                        drawArc(
+                                            color = timePalette[idx % timePalette.size],
+                                            startAngle = startAngle,
+                                            sweepAngle = sweep,
+                                            useCenter = false,
+                                            style = Stroke(width = 24f, cap = StrokeCap.Butt),
+                                        )
+                                        startAngle += sweep
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(16.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    state.watchTimeSeries.take(5).forEachIndexed { idx, item ->
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.clickable {
+                                                navigator.push(AnimeRoute(item.animeId))
+                                            },
+                                        ) {
+                                            AsyncImage(
+                                                model = item.coverUrl,
+                                                contentDescription = item.title,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(width = 24.dp, height = 34.dp)
+                                                    .clip(RoundedCornerShape(4.dp)),
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(timePalette[idx % timePalette.size]),
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            val tag = if (item.isRewatch) " (Rewatch)" else ""
+                                            Text(
+                                                text = "${item.title}$tag: " +
+                                                    "${item.watchMinutes / 60}h ${item.watchMinutes % 60}m",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     }
                                 }
                             }
