@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.discover
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,13 +17,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,11 +36,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import coil3.compose.AsyncImage
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
@@ -48,8 +57,22 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import mihon.core.navigation.AnimeRoute
+import mihon.core.navigation.LocalNavigator
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.Refresh
 import tachiyomi.domain.anime.interactor.GetLibraryAnime
 import tachiyomi.presentation.core.components.material.Scaffold
+
+@Immutable
+data class SeriesStatItem(
+    val animeId: Long,
+    val title: String,
+    val coverUrl: String?,
+    val seenCount: Long,
+    val totalCount: Long,
+    val downloadedCount: Int,
+)
 
 @Immutable
 data class StatsUiState(
@@ -59,6 +82,7 @@ data class StatsUiState(
     val planToWatchCount: Int = 0,
     val totalEpisodesSeen: Long = 0L,
     val totalEpisodesDownloaded: Int = 0,
+    val seriesItems: List<SeriesStatItem> = emptyList(),
 )
 
 @Inject
@@ -73,6 +97,24 @@ class StatisticsTabViewModel(
     val state: StateFlow<StatsUiState> = _state.asStateFlow()
 
     init {
+        refresh()
+        viewModelScope.launch {
+            getLibraryAnime.subscribe().collect {
+                refresh()
+            }
+        }
+        viewModelScope.launch {
+            var lastCount = downloadManager.queueState.value.size
+            downloadManager.queueState.collect { queue ->
+                if (queue.size != lastCount) {
+                    lastCount = queue.size
+                    refresh()
+                }
+            }
+        }
+    }
+
+    fun refresh() {
         viewModelScope.launch {
             val stats = withContext(Dispatchers.IO) {
                 val library = try {
@@ -85,13 +127,22 @@ class StatisticsTabViewModel(
                 val watching = library.count { it.seenCount > 0 && it.seenCount < it.totalCount }
                 val plan = (total - completed - watching).coerceAtLeast(0)
                 val seenSum = library.sumOf { it.seenCount }
-                val dlSum = library.sumOf {
-                    try {
-                        downloadManager.getDownloadCount(it.anime)
+                val items = library.map { lib ->
+                    val dlCount = try {
+                        downloadManager.getDownloadCount(lib.anime)
                     } catch (_: Exception) {
                         0
                     }
-                }
+                    SeriesStatItem(
+                        animeId = lib.anime.id,
+                        title = lib.anime.title,
+                        coverUrl = lib.anime.thumbnailUrl,
+                        seenCount = lib.seenCount,
+                        totalCount = lib.totalCount,
+                        downloadedCount = dlCount,
+                    )
+                }.sortedByDescending { it.seenCount }
+                val dlSum = items.sumOf { it.downloadedCount }
                 StatsUiState(
                     totalLibrary = total,
                     completedCount = completed,
@@ -99,6 +150,7 @@ class StatisticsTabViewModel(
                     planToWatchCount = plan,
                     totalEpisodesSeen = seenSum,
                     totalEpisodesDownloaded = dlSum,
+                    seriesItems = items,
                 )
             }
             _state.update { stats }
@@ -108,8 +160,13 @@ class StatisticsTabViewModel(
 
 @Composable
 fun StatisticsTab() {
+    val navigator = LocalNavigator.current
     val viewModel = metroViewModel<StatisticsTabViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) {
+        viewModel.refresh()
+    }
 
     Scaffold { contentPadding ->
         LazyColumn(
@@ -120,16 +177,30 @@ fun StatisticsTab() {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item {
-                Text(
-                    text = "Statistics",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = "Your watch progress & library analytics",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column {
+                        Text(
+                            text = "Statistics",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "Your watch progress & library analytics",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(onClick = viewModel::refresh) {
+                        Icon(
+                            imageVector = MaterialSymbols.Rounded.Refresh,
+                            contentDescription = "Refresh",
+                        )
+                    }
+                }
             }
 
             item {
@@ -212,6 +283,75 @@ fun StatisticsTab() {
                                         )
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (state.seriesItems.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "Series Breakdown",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                items(state.seriesItems, key = { it.animeId }) { item ->
+                    val progress = if (item.totalCount > 0L) {
+                        (item.seenCount.toFloat() / item.totalCount.toFloat()).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { navigator.push(AnimeRoute(item.animeId)) },
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AsyncImage(
+                                model = item.coverUrl,
+                                contentDescription = item.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(width = 48.dp, height = 68.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "${item.seenCount}/${item.totalCount} watched • " +
+                                        "${item.downloadedCount} offline",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                LinearProgressIndicator(
+                                    progress = { progress },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(3.dp)),
+                                    strokeCap = StrokeCap.Round,
+                                )
                             }
                         }
                     }
