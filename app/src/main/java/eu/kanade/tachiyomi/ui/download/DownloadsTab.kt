@@ -129,6 +129,15 @@ class DownloadsTabViewModel(
 
     init {
         refresh()
+        viewModelScope.launch {
+            var lastCount = downloadManager.queueState.value.size
+            downloadManager.queueState.collect { queue ->
+                if (queue.size != lastCount) {
+                    lastCount = queue.size
+                    refresh()
+                }
+            }
+        }
     }
 
     private fun extractFrameThumbnail(epDir: com.hippo.unifile.UniFile): String? {

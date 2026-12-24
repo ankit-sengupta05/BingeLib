@@ -99,6 +99,7 @@ class StorageOverviewViewModel(
     private val getLibraryAnime: GetLibraryAnime,
     private val animeRepository: AnimeRepository,
     private val sourceManager: SourceManager,
+    private val downloadManager: eu.kanade.tachiyomi.data.download.DownloadManager,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(StorageUiState())
@@ -106,6 +107,15 @@ class StorageOverviewViewModel(
 
     init {
         refresh()
+        viewModelScope.launch {
+            var lastCount = downloadManager.queueState.value.size
+            downloadManager.queueState.collect { queue ->
+                if (queue.size != lastCount) {
+                    lastCount = queue.size
+                    refresh()
+                }
+            }
+        }
     }
 
     fun refresh() {
