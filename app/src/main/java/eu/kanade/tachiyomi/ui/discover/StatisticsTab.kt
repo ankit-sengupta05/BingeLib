@@ -62,6 +62,9 @@ import mihon.core.navigation.LocalNavigator
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Refresh
 import tachiyomi.domain.anime.interactor.GetLibraryAnime
+import tachiyomi.domain.anime.repository.AnimeRepository
+import tachiyomi.domain.source.service.SourceManager
+import tachiyomi.domain.storage.service.StorageManager
 import tachiyomi.presentation.core.components.material.Scaffold
 
 @Immutable
@@ -75,13 +78,21 @@ data class SeriesStatItem(
 )
 
 @Immutable
+data class DownloadedStatItem(
+    val title: String,
+    val episodeCount: Int,
+)
+
+@Immutable
 data class StatsUiState(
     val totalLibrary: Int = 0,
     val completedCount: Int = 0,
     val watchingCount: Int = 0,
     val planToWatchCount: Int = 0,
     val totalEpisodesSeen: Long = 0L,
+    val totalWatchMinutes: Long = 0L,
     val totalEpisodesDownloaded: Int = 0,
+    val downloadedSeries: List<DownloadedStatItem> = emptyList(),
     val seriesItems: List<SeriesStatItem> = emptyList(),
 )
 
@@ -91,6 +102,7 @@ data class StatsUiState(
 class StatisticsTabViewModel(
     private val getLibraryAnime: GetLibraryAnime,
     private val downloadManager: DownloadManager,
+    private val storageManager: StorageManager,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(StatsUiState())
@@ -127,11 +139,16 @@ class StatisticsTabViewModel(
                 val watching = library.count { it.seenCount > 0 && it.seenCount < it.totalCount }
                 val plan = (total - completed - watching).coerceAtLeast(0)
                 val seenSum = library.sumOf { it.seenCount }
+                val watchMinutes = seenSum * 24L
+                val dlSeriesMap = mutableMapOf<String, Int>()
                 val items = library.map { lib ->
                     val dlCount = try {
                         downloadManager.getDownloadCount(lib.anime)
                     } catch (_: Exception) {
                         0
+                    }
+                    if (dlCount > 0) {
+                        dlSeriesMap[lib.anime.title] = dlCount
                     }
                     SeriesStatItem(
                         animeId = lib.anime.id,
@@ -142,14 +159,32 @@ class StatisticsTabViewModel(
                         downloadedCount = dlCount,
                     )
                 }.sortedByDescending { it.seenCount }
-                val dlSum = items.sumOf { it.downloadedCount }
+
+                val dlRoot = storageManager.getDownloadsDirectory()
+                if (dlRoot != null && dlRoot.exists() && dlRoot.isDirectory) {
+                    for (sourceDir in dlRoot.listFiles().orEmpty().filter { it.isDirectory }) {
+                        for (animeDir in sourceDir.listFiles().orEmpty().filter { it.isDirectory }) {
+                            val title = animeDir.name ?: continue
+                            val epCount = animeDir.listFiles().orEmpty().count { it.isDirectory }
+                            if (epCount > 0) {
+                                dlSeriesMap[title] = maxOf(dlSeriesMap[title] ?: 0, epCount)
+                            }
+                        }
+                    }
+                }
+                val downloadedList = dlSeriesMap.entries
+                    .map { DownloadedStatItem(it.key, it.value) }
+                    .sortedByDescending { it.episodeCount }
+                val dlSum = downloadedList.sumOf { it.episodeCount }
                 StatsUiState(
                     totalLibrary = total,
                     completedCount = completed,
                     watchingCount = watching,
                     planToWatchCount = plan,
                     totalEpisodesSeen = seenSum,
+                    totalWatchMinutes = watchMinutes,
                     totalEpisodesDownloaded = dlSum,
+                    downloadedSeries = downloadedList,
                     seriesItems = items,
                 )
             }
@@ -219,6 +254,11 @@ fun StatisticsTab() {
                         modifier = Modifier.weight(1f),
                     )
                     GlassStatCard(
+                        label = "Watch Time",
+                        value = "${state.totalWatchMinutes / 60}h ${state.totalWatchMinutes % 60}m",
+                        modifier = Modifier.weight(1f),
+                    )
+                    GlassStatCard(
                         label = "Downloaded",
                         value = state.totalEpisodesDownloaded.toString(),
                         modifier = Modifier.weight(1f),
@@ -281,6 +321,73 @@ fun StatisticsTab() {
                                             text = "$label: $count",
                                             style = MaterialTheme.typography.bodyMedium,
                                         )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (state.downloadedSeries.isNotEmpty()) {
+                item {
+                    val dlPalette = listOf(
+                        Color(0xFFE5322D),
+                        Color(0xFF2289D4),
+                        Color(0xFF34C759),
+                        Color(0xFFFF9F0A),
+                        Color(0xFFAF52DE),
+                    )
+                    val dlTotal = state.downloadedSeries.sumOf { it.episodeCount }.coerceAtLeast(1)
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(18.dp)) {
+                            Text(
+                                text = "Downloaded Series & Movies",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Canvas(modifier = Modifier.size(110.dp)) {
+                                    var startAngle = -90f
+                                    state.downloadedSeries.take(5).forEachIndexed { idx, item ->
+                                        val sweep = (item.episodeCount.toFloat() / dlTotal) * 360f
+                                        drawArc(
+                                            color = dlPalette[idx % dlPalette.size],
+                                            startAngle = startAngle,
+                                            sweepAngle = sweep,
+                                            useCenter = false,
+                                            style = Stroke(width = 24f, cap = StrokeCap.Butt),
+                                        )
+                                        startAngle += sweep
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(20.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    state.downloadedSeries.take(5).forEachIndexed { idx, item ->
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(10.dp)
+                                                    .clip(CircleShape)
+                                                    .background(dlPalette[idx % dlPalette.size]),
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = "${item.title}: ${item.episodeCount} eps",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     }
                                 }
                             }
