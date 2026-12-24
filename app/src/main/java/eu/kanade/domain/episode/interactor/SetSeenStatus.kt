@@ -22,14 +22,18 @@ class SetSeenStatus(
     private val mapper = { episode: Episode, seen: Boolean ->
         EpisodeUpdate(episode.id) {
             this.seen = seen
-            if (!seen) lastSecondSeen = 0
+            if (!seen) {
+                lastSecondSeen = 0
+            } else if (episode.totalSeconds > 0) {
+                lastSecondSeen = episode.totalSeconds
+            }
         }
     }
 
     suspend fun await(seen: Boolean, vararg episodes: Episode): Result {
         val episodesToUpdate = episodes.filter {
             when (seen) {
-                true -> !it.seen
+                true -> !it.seen || (it.totalSeconds > 0 && it.lastSecondSeen < it.totalSeconds)
                 false -> it.seen || it.lastSecondSeen > 0
             }
         }

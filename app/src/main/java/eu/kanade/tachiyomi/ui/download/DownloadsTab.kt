@@ -58,6 +58,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import dev.zacsweers.metrox.viewmodel.metroViewModel
+import eu.kanade.domain.episode.interactor.SetSeenStatus
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
 import kotlinx.coroutines.Dispatchers
@@ -121,6 +122,7 @@ class DownloadsTabViewModel(
     private val storageManager: StorageManager,
     private val animeRepository: AnimeRepository,
     private val sourceManager: SourceManager,
+    private val setSeenStatus: SetSeenStatus,
 ) : ViewModel() {
 
     private val _series = MutableStateFlow<List<DownloadedSeriesUi>>(emptyList())
@@ -205,6 +207,31 @@ class DownloadsTabViewModel(
             } catch (_: Exception) {
             }
             null
+        }
+    }
+
+    fun markSeriesWatched(series: DownloadedSeriesUi) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                val aid = resolveValidAnimeId(series) ?: return@withContext
+                val eps = getEpisodesByAnimeId.await(aid)
+                if (eps.isNotEmpty()) {
+                    setSeenStatus.await(seen = true, episodes = eps.toTypedArray())
+                }
+            }
+        }
+    }
+
+    fun markEpisodeWatched(series: DownloadedSeriesUi, episode: DownloadedEpisodeUi) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                val aid = resolveValidAnimeId(series) ?: return@withContext
+                val eps = getEpisodesByAnimeId.await(aid)
+                    .filter { it.name.equals(episode.name, ignoreCase = true) || it.id == episode.id }
+                if (eps.isNotEmpty()) {
+                    setSeenStatus.await(seen = true, episodes = eps.toTypedArray())
+                }
+            }
         }
     }
 
@@ -652,6 +679,11 @@ fun DownloadsTab() {
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                        }
+                        TextButton(
+                            onClick = { viewModel.markSeriesWatched(activeSeries) },
+                        ) {
+                            Text("Watched")
                         }
                         TextButton(
                             onClick = {
