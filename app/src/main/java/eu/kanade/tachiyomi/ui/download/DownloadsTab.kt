@@ -59,6 +59,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import eu.kanade.tachiyomi.data.download.DownloadManager
+import eu.kanade.tachiyomi.data.download.DownloadProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -116,6 +117,7 @@ class DownloadsTabViewModel(
     private val getLibraryAnime: GetLibraryAnime,
     private val getEpisodesByAnimeId: GetEpisodesByAnimeId,
     private val downloadManager: DownloadManager,
+    private val downloadProvider: DownloadProvider,
     private val storageManager: StorageManager,
     private val animeRepository: AnimeRepository,
     private val sourceManager: SourceManager,
@@ -323,18 +325,34 @@ class DownloadsTabViewModel(
                         match?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 1
                     }.toSortedMap()
 
+                    val src = sourceManager.get(anime.source)
                     val seasons = grouped.map { (seasonNum, eps) ->
                         DownloadedSeasonUi(
                             seasonNumber = seasonNum,
                             name = "Season $seasonNum",
                             wallpaperUrl = anime.thumbnailUrl,
-                            episodes = eps.map { ep ->
+                            episodes = eps.mapIndexed { idx, ep ->
+                                val epDir = if (src != null) {
+                                    downloadProvider.findEpisodeDir(
+                                        ep.name,
+                                        ep.scanlator,
+                                        ep.url,
+                                        anime.ogTitle,
+                                        src,
+                                    )
+                                } else {
+                                    null
+                                }
+                                val existingThumb = epDir?.findFile("thumb.jpg")?.uri?.toString()
+                                if (existingThumb == null && epDir != null) {
+                                    pendingThumbDirs.add(Triple(anime.title, idx, epDir))
+                                }
                                 DownloadedEpisodeUi(
                                     id = ep.id,
                                     name = ep.name,
                                     episodeNumber = ep.episodeNumber.toFloat(),
                                     description = ep.scanlator ?: anime.description.orEmpty(),
-                                    thumbnailUrl = anime.thumbnailUrl,
+                                    thumbnailUrl = existingThumb ?: anime.thumbnailUrl,
                                 )
                             },
                         )
