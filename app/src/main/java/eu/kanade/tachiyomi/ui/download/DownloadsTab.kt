@@ -419,84 +419,10 @@ class DownloadsTabViewModel(
             }
             val pendingThumbDirs = mutableListOf<Triple<String, Int, com.hippo.unifile.UniFile>>()
             val list = withContext<List<DownloadedSeriesUi>>(Dispatchers.IO) {
-                val library = try {
-                    getLibraryAnime.await().map { it.anime }
-                } catch (_: Exception) {
-                    emptyList()
-                }
-                val result = library.mapNotNull { anime ->
-                    val count = try {
-                        downloadManager.getDownloadCount(anime)
-                    } catch (_: Exception) {
-                        0
-                    }
-                    if (count <= 0) return@mapNotNull null
+                val result = mutableListOf<DownloadedSeriesUi>()
 
-                    val episodes = try {
-                        getEpisodesByAnimeId.await(anime.id)
-                            .filter {
-                                downloadManager.isEpisodeDownloaded(
-                                    it.name,
-                                    it.scanlator,
-                                    anime.ogTitle,
-                                    anime.title,
-                                    anime.source,
-                                )
-                            }
-                    } catch (_: Exception) {
-                        emptyList()
-                    }
-
-                    // Group episodes into seasons (e.g., "Season 1", "Season 2"...)
-                    val grouped = episodes.groupBy { ep ->
-                        val match = Regex("(?i)(?:season|s)\\s*(\\d+)").find(ep.name)
-                        match?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 1
-                    }.toSortedMap()
-
-                    val src = sourceManager.get(anime.source)
-                    val seasons = grouped.map { (seasonNum, eps) ->
-                        DownloadedSeasonUi(
-                            seasonNumber = seasonNum,
-                            name = "Season $seasonNum",
-                            wallpaperUrl = anime.thumbnailUrl,
-                            episodes = eps.mapIndexed { idx, ep ->
-                                val epDir = if (src != null) {
-                                    downloadProvider.findEpisodeDir(
-                                        ep.name,
-                                        ep.scanlator,
-                                        ep.url,
-                                        anime.ogTitle,
-                                        src,
-                                    )
-                                } else {
-                                    null
-                                }
-                                val existingThumb = epDir?.findFile("thumb.jpg")?.uri?.toString()
-                                if (existingThumb == null && epDir != null) {
-                                    pendingThumbDirs.add(Triple(anime.title, idx, epDir))
-                                }
-                                DownloadedEpisodeUi(
-                                    id = ep.id,
-                                    name = ep.name,
-                                    episodeNumber = ep.episodeNumber.toFloat(),
-                                    description = ep.scanlator ?: anime.description.orEmpty(),
-                                    thumbnailUrl = existingThumb ?: anime.thumbnailUrl,
-                                )
-                            },
-                        )
-                    }
-
-                    DownloadedSeriesUi(
-                        animeId = anime.id,
-                        title = anime.title,
-                        coverUrl = anime.thumbnailUrl,
-                        downloadedCount = count,
-                        seasons = seasons,
-                    )
-                }.toMutableList()
-
-                // Also scan SAF UniFile downloads directory for non-library downloaded series/movies
-                val existingTitles = result.map { it.title.lowercase() }.toMutableSet()
+                // Scan SAF UniFile downloads directory for all downloaded series/movies (both library & non-library)
+                val existingTitles = mutableSetOf<String>()
                 val dbBySourceAndTitle = mutableMapOf<Pair<String, String>, tachiyomi.domain.anime.model.Anime>()
                 val dbByTitle = mutableMapOf<String, tachiyomi.domain.anime.model.Anime>()
                 try {
