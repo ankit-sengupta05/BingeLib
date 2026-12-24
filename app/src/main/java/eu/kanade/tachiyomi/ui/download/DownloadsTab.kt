@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.download
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -207,6 +208,106 @@ class DownloadsTabViewModel(
             } catch (_: Exception) {
             }
             null
+        }
+    }
+
+    private fun isVideoFileValid(epDir: com.hippo.unifile.UniFile): Boolean {
+        val videoExts = setOf("mp4", "mkv", "webm", "avi", "mov", "m4v", "ts")
+        val videoFile = epDir.listFiles().orEmpty()
+            .firstOrNull { it.isFile && it.name?.substringAfterLast('.', "")?.lowercase() in videoExts }
+            ?: return false
+        if (videoFile.length() < 1_000_000L) return false
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, videoFile.uri)
+            val durMs = retriever.extractMetadata(
+                MediaMetadataRetriever.METADATA_KEY_DURATION,
+            )?.toLongOrNull() ?: 0L
+            durMs > 10_000L
+        } catch (_: Exception) {
+            false
+        } finally {
+            try {
+                retriever.release()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun verifyAndRepairSeries(series: DownloadedSeriesUi) {
+        viewModelScope.launch {
+            val (total, repaired) = withContext(Dispatchers.IO) {
+                val aid = resolveValidAnimeId(series)
+                val anime = aid?.let {
+                    try {
+                        animeRepository.getAnimeById(it)
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                val src = anime?.let { sourceManager.get(it.source) }
+                val dbEps = if (anime != null) getEpisodesByAnimeId.await(anime.id) else emptyList()
+                val allUiEps = series.seasons.flatMap { it.episodes }
+                var badCount = 0
+                val toRedownload = mutableListOf<tachiyomi.domain.episode.model.Episode>()
+                for (uiEp in allUiEps) {
+                    val dbEp = dbEps.firstOrNull { it.name.equals(uiEp.name, ignoreCase = true) || it.id == uiEp.id }
+                    val epDir = if (anime != null && src != null && dbEp != null) {
+                        downloadProvider.findEpisodeDir(dbEp.name, dbEp.scanlator, dbEp.url, anime.ogTitle, src)
+                    } else {
+                        null
+                    }
+                    if (epDir != null && !isVideoFileValid(epDir)) {
+                        badCount++
+                        epDir.delete()
+                        if (dbEp != null) toRedownload.add(dbEp)
+                    }
+                }
+                if (anime != null && toRedownload.isNotEmpty()) {
+                    downloadManager.downloadEpisodes(anime, toRedownload)
+                }
+                allUiEps.size to badCount
+            }
+            val msg = if (repaired == 0) {
+                "Verified $total episodes: all OK"
+            } else {
+                "Found $repaired corrupted/incomplete — re-downloading"
+            }
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            if (repaired > 0) refresh()
+        }
+    }
+
+    fun verifyAndRepairEpisode(series: DownloadedSeriesUi, episode: DownloadedEpisodeUi) {
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                val aid = resolveValidAnimeId(series) ?: return@withContext true
+                val anime = try {
+                    animeRepository.getAnimeById(aid)
+                } catch (_: Exception) {
+                    return@withContext true
+                }
+                val src = sourceManager.get(anime.source) ?: return@withContext true
+                val dbEp = getEpisodesByAnimeId.await(anime.id)
+                    .firstOrNull { it.name.equals(episode.name, ignoreCase = true) || it.id == episode.id }
+                    ?: return@withContext true
+                val epDir = downloadProvider.findEpisodeDir(
+                    dbEp.name,
+                    dbEp.scanlator,
+                    dbEp.url,
+                    anime.ogTitle,
+                    src,
+                ) ?: return@withContext false
+                val valid = isVideoFileValid(epDir)
+                if (!valid) {
+                    epDir.delete()
+                    downloadManager.downloadEpisodes(anime, listOf(dbEp))
+                }
+                valid
+            }
+            val msg = if (ok) "${episode.name}: verified OK" else "${episode.name}: corrupted — re-downloading"
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            if (!ok) refresh()
         }
     }
 
@@ -679,6 +780,11 @@ fun DownloadsTab() {
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                        }
+                        TextButton(
+                            onClick = { viewModel.verifyAndRepairSeries(activeSeries) },
+                        ) {
+                            Text("Verify")
                         }
                         TextButton(
                             onClick = { viewModel.markSeriesWatched(activeSeries) },
