@@ -80,6 +80,7 @@ data class SeriesStatItem(
 data class DownloadedStatItem(
     val title: String,
     val episodeCount: Int,
+    val coverUrl: String? = null,
 )
 
 @Immutable
@@ -171,7 +172,7 @@ class StatisticsTabViewModel(
                 }.sortedByDescending { it.watchMinutes }
                 val watchMinutes = watchTimeList.sumOf { it.watchMinutes }.coerceAtLeast(seenSum * 24L)
                 val rewatchMinutes = watchTimeList.filter { it.isRewatch }.sumOf { it.watchMinutes }
-                val dlSeriesMap = mutableMapOf<String, Int>()
+                val dlSeriesMap = mutableMapOf<String, Pair<Int, String?>>()
                 val items = library.map { lib ->
                     val dlCount = try {
                         downloadManager.getDownloadCount(lib.anime)
@@ -179,7 +180,7 @@ class StatisticsTabViewModel(
                         0
                     }
                     if (dlCount > 0) {
-                        dlSeriesMap[lib.anime.title] = dlCount
+                        dlSeriesMap[lib.anime.title] = dlCount to lib.anime.thumbnailUrl
                     }
                     SeriesStatItem(
                         animeId = lib.anime.id,
@@ -198,13 +199,16 @@ class StatisticsTabViewModel(
                             val title = animeDir.name ?: continue
                             val epCount = animeDir.listFiles().orEmpty().count { it.isDirectory }
                             if (epCount > 0) {
-                                dlSeriesMap[title] = maxOf(dlSeriesMap[title] ?: 0, epCount)
+                                val coverUri = listOf("cover.jpg", "cover.png", "cover.webp")
+                                    .firstNotNullOfOrNull { animeDir.findFile(it)?.uri?.toString() }
+                                val prev = dlSeriesMap[title]
+                                dlSeriesMap[title] = maxOf(prev?.first ?: 0, epCount) to (prev?.second ?: coverUri)
                             }
                         }
                     }
                 }
                 val downloadedList = dlSeriesMap.entries
-                    .map { DownloadedStatItem(it.key, it.value) }
+                    .map { DownloadedStatItem(it.key, it.value.first, it.value.second) }
                     .sortedByDescending { it.episodeCount }
                 val dlSum = downloadedList.sumOf { it.episodeCount }
                 StatsUiState(
@@ -498,13 +502,23 @@ fun StatisticsTab() {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     state.downloadedSeries.take(5).forEachIndexed { idx, item ->
                                         Row(verticalAlignment = Alignment.CenterVertically) {
+                                            AsyncImage(
+                                                model = item.coverUrl,
+                                                contentDescription = item.title,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(width = 24.dp, height = 34.dp)
+                                                    .clip(RoundedCornerShape(4.dp))
+                                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
                                             Box(
                                                 modifier = Modifier
-                                                    .size(10.dp)
+                                                    .size(8.dp)
                                                     .clip(CircleShape)
                                                     .background(dlPalette[idx % dlPalette.size]),
                                             )
-                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
                                             Text(
                                                 text = "${item.title}: ${item.episodeCount} eps",
                                                 style = MaterialTheme.typography.bodySmall,

@@ -385,12 +385,22 @@ fun StorageOverviewTab() {
                                         }
                                     }
                                 }
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     topSlices.forEachIndexed { idx, s ->
                                         Row(verticalAlignment = Alignment.CenterVertically) {
+                                            AsyncImage(
+                                                model = s.coverUrl,
+                                                contentDescription = s.title,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(width = 24.dp, height = 34.dp)
+                                                    .clip(RoundedCornerShape(4.dp))
+                                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
                                             Box(
                                                 modifier = Modifier
-                                                    .size(9.dp)
+                                                    .size(8.dp)
                                                     .clip(CircleShape)
                                                     .background(palette[idx % palette.size]),
                                             )
