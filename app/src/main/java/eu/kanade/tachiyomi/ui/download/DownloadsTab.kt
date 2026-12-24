@@ -242,9 +242,10 @@ class DownloadsTabViewModel(
                             epDir.delete()
                         }
                         // Also remove from DownloadManager cache if present in DB
-                        if (series.animeId > 0L) {
+                        val aid = resolveValidAnimeId(series) ?: series.animeId
+                        if (aid > 0L) {
                             try {
-                                val anime = animeRepository.getAnimeById(series.animeId)
+                                val anime = animeRepository.getAnimeById(aid)
                                 val src = sourceManager.get(anime.source)
                                 val eps = getEpisodesByAnimeId.await(anime.id)
                                     .filter { it.name.equals(episode.name, ignoreCase = true) }

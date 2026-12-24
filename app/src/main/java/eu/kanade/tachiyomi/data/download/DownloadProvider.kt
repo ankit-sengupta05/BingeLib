@@ -58,6 +58,7 @@ class DownloadProvider(
     internal suspend fun getAnimeDir(animeTitle: String, source: AnimeSource): Result<UniFile> =
         withContext(Dispatchers.IO) { createAnimeDir(animeTitle, source) }
 
+    @Synchronized
     private fun createAnimeDir(animeTitle: String, source: AnimeSource): Result<UniFile> {
         val downloadsDir = downloadsDir
         if (downloadsDir == null) {
